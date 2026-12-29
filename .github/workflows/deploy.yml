@@ -67,13 +67,51 @@ jobs:
             exit 1
           fi
 
+      - name: Resolve Cloudflare Pages production branch
+        id: pages-meta
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          response="$(printf 'header = "Authorization: Bearer %s"\n' "$CF_API_TOKEN" | \
+            curl --config - --fail --silent --show-error \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/brewmooselabs")"
+
+          branch="$(printf '%s' "$response" | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const b = data?.result?.production_branch;
+            if (!data?.success || typeof b !== "string" || !/^[A-Za-z0-9._\/-]+$/.test(b)) {
+              console.error("Could not determine a valid production_branch from Cloudflare Pages API response.");
+              process.exit(1);
+            }
+            process.stdout.write(b);
+          ')"
+
+          echo "Resolved Cloudflare Pages production branch: ${branch}"
+          printf 'production_branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+
       - name: Deploy site to Cloudflare Pages
+        id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.177.0"
-          command: pages deploy site --project-name=brewmooselabs --branch=main --commit-dirty=false
+          command: pages deploy site --project-name=brewmooselabs --branch=${{ steps.pages-meta.outputs.production_branch }} --commit-dirty=false
+
+      - name: Verify production deployment environment
+        env:
+          PAGES_ENV: ${{ steps.deploy.outputs.pages-environment }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          set -euo pipefail
+          echo "Cloudflare Pages environment: ${PAGES_ENV}"
+          echo "Deployment URL: ${DEPLOYMENT_URL}"
+          if [ "$PAGES_ENV" != "production" ]; then
+            echo "::error::Expected Cloudflare Pages deployment environment 'production', got '${PAGES_ENV}'."
+            exit 1
+          fi
 
       - name: Post-deploy smoke test
         run: |
