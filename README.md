@@ -61,7 +61,7 @@ The validator checks:
 ### Workflows
 
 - **CI** (`.github/workflows/ci.yml`) — Runs `node scripts/validate-site.mjs` on pull requests targeting `main`, pushes to `main`, and manual dispatches.
-- **Deploy** (`.github/workflows/deploy.yml`) — Runs validation first, then deploys `site/` to the Cloudflare Pages project `brewmooselabs` (`main` branch) and runs a post-deploy smoke test checking:
+- **Deploy** (`.github/workflows/deploy.yml`) — Runs validation first, dynamically resolves the Cloudflare Pages project `brewmooselabs`'s configured `production_branch`, deploys `site/` to it, verifies the deployment landed in `production`, and runs a post-deploy smoke test checking:
   - `https://brewmooselabs.com/` returns HTTP 200 and includes the expected homepage links.
   - `https://brewmooselabs.com/king-bullet/` returns HTTP 200.
   - Security headers (`X-Frame-Options`, `X-Content-Type-Options`) are present on responses.
